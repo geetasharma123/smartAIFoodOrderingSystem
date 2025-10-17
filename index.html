@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>🍛 Smart AI Food Ordering</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- CryptoJS for password hashing -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+  <style>
+    body{font-family:Arial, sans-serif;margin:0;padding:0;background:#fafafa;color:#333;transition:all 0.3s}
+    header{background:#ff9800;color:#fff;padding:15px;text-align:center;font-size:20px;font-weight:bold}
+    .container{padding:20px}
+    .dish{display:flex;justify-content:space-between;padding:10px;border-bottom:1px solid #ddd}
+    button{padding:5px 10px;background:#4caf50;color:#fff;border:none;border-radius:4px;cursor:pointer}
+    button:hover{background:#45a049}
+    .cart,.history{margin-top:20px;border:1px solid #ddd;padding:10px;border-radius:6px}
+    .hidden{display:none}
+    /* Chatbot */
+    #chatbotToggle{position:fixed;bottom:20px;right:20px;padding:10px 15px;background:#ff9800;color:white;border-radius:50%;cursor:pointer}
+    #chatbotBox{position:fixed;bottom:70px;right:20px;width:300px;height:400px;background:white;border:1px solid #ccc;display:none;flex-direction:column}
+    #chatbotMessages{flex:1;overflow:auto;padding:10px}
+    #chatbotInput{border:none;border-top:1px solid #ccc;padding:10px;width:80%}
+    #chatbotSend{width:20%;border:none;background:#4caf50;color:white;cursor:pointer}
+    .msg{margin:5px 0;padding:5px 8px;border-radius:5px}
+    .user{background:#e0f7fa;align-self:flex-end}
+    .bot{background:#ffe0b2;align-self:flex-start}
+
+    /* Dark mode */
+    body.dark{background:#121212;color:#f1f1f1}
+    body.dark header{background:#333;color:#ff9800}
+    body.dark .cart,body.dark .history{border-color:#555}
+    body.dark #chatbotBox{background:#222;color:#fff;border-color:#555}
+    body.dark .bot{background:#444}
+    #darkToggle{position:fixed;top:20px;right:20px;padding:5px 10px;background:#333;color:white;border:none;border-radius:4px;cursor:pointer}
+  </style>
+</head>
+<body>
+<header>🍛 Smart AI Food Ordering</header>
+<button id="darkToggle">🌙 Dark</button>
+<div class="container" id="app"></div>
+
+<!-- Chatbot -->
+<div id="chatbotToggle">💬</div>
+<div id="chatbotBox">
+  <div id="chatbotMessages"></div>
+  <div style="display:flex">
+    <input id="chatbotInput" placeholder="Ask me..." />
+    <button id="chatbotSend">➤</button>
+  </div>
+</div>
+
+<script>
+/* ================= Menu with Recipes ================= */
+const MENU=[
+  {name:"Paneer Butter Masala",price:180,recipe:"Paneer cooked in creamy tomato gravy with butter and spices."},
+  {name:"Veg Biryani",price:150,recipe:"Fragrant basmati rice cooked with vegetables and aromatic spices."},
+  {name:"Masala Dosa",price:90,recipe:"Crispy dosa stuffed with spiced potato masala."},
+  {name:"Idli Sambhar",price:60,recipe:"Steamed rice cakes served with lentil-based sambhar."},
+  {name:"Chole Bhature",price:120,recipe:"Spicy chickpeas curry with fluffy fried bread."},
+  {name:"Rajma Chawal",price:110,recipe:"Kidney beans curry served with steamed rice."},
+  {name:"Pav Bhaji",price:100,recipe:"Spicy mashed vegetable curry with buttered pav buns."},
+  {name:"Butter Naan",price:40,recipe:"Soft Indian bread brushed with butter."},
+  {name:"Dal Makhani",price:130,recipe:"Black lentils slow-cooked with cream and butter."},
+  {name:"Gulab Jamun",price:50,recipe:"Fried milk-solid balls soaked in sugar syrup."}
+];
+
+const LS={USERS:"ai_users",SESSION:"ai_session",ORDERS:"ai_orders"};
+let CART=[];
+
+/* ================= Storage Helpers ================= */
+function saveLS(k,v){localStorage.setItem(k,JSON.stringify(v));}
+function loadLS(k){return JSON.parse(localStorage.getItem(k)||"null");}
+
+/* ================= Auth ================= */
+function renderAuth(){
+  document.getElementById("app").innerHTML=`
+    <h2>Login / Signup</h2>
+    <input id="authUser" placeholder="Username"/><br><br>
+    <input id="authPass" type="password" placeholder="Password"/><br><br>
+    <button onclick="login()">Login</button>
+    <button onclick="signup()">Signup</button>
+  `;
+}
+function hash(p){return CryptoJS.SHA256(p).toString();}
+function signup(){
+  let u=document.getElementById("authUser").value;
+  let p=document.getElementById("authPass").value;
+  if(!u||!p){alert("Enter details");return;}
+  let users=loadLS(LS.USERS)||{};
+  if(users[u]){alert("User exists");return;}
+  users[u]=hash(p); saveLS(LS.USERS,users);
+  alert("Signup successful");
+}
+function login(){
+  let u=document.getElementById("authUser").value;
+  let p=document.getElementById("authPass").value;
+  let users=loadLS(LS.USERS)||{};
+  if(users[u]&&users[u]===hash(p)){
+    saveLS(LS.SESSION,u);
+    alert("Welcome to Smart AI Food Ordering System");
+    renderApp();
+  } else alert("Invalid credentials");
+}
+function logout(){localStorage.removeItem(LS.SESSION);renderAuth();}
+
+/* ================= App ================= */
+function renderApp(){
+  let u=loadLS(LS.SESSION);
+  if(!u){renderAuth();return;}
+  let app=document.getElementById("app");
+  app.innerHTML=`
+    <h2>Hello, ${u} 👋</h2>
+    <button onclick="logout()">Logout</button>
+    <h3>Menu</h3>
+    ${MENU.map((d,i)=>`<div class='dish'><span>${d.name} - ₹${d.price}</span><button onclick='addToCart(${i})'>Add</button></div>`).join("")}
+    <div class='cart'><h3>🛒 Cart</h3><div id='cartList'></div>
+      <button onclick='placeOrder()'>✅ Place Order</button>
+    </div>
+    <div class='history'>
+      <h3>📜 Order History</h3>
+      <div id='historyList'></div>
+      <button onclick="clearHistory()">🗑️ Clear History</button>
+    </div>
+    <div><h3>📊 Analytics</h3><canvas id='spendChart' height='100'></canvas></div>
+  `;
+  renderCart();renderHistory();renderChart();
+}
+function addToCart(i){CART.push(MENU[i]);renderCart();}
+function renderCart(){
+  let c=document.getElementById("cartList");if(!c)return;
+  c.innerHTML=CART.map(d=>`<div>${d.name} - ₹${d.price}</div>`).join("")||"Empty";
+}
+function placeOrder(){
+  if(CART.length===0){alert("Cart empty");return;}
+  let u=loadLS(LS.SESSION);
+  let orders=loadLS(LS.ORDERS)||{};
+  if(!orders[u])orders[u]=[];
+  orders[u].push({items:CART,date:new Date().toLocaleString()});
+  saveLS(LS.ORDERS,orders);CART=[];renderCart();renderHistory();renderChart();
+  alert("Order placed ✅");
+}
+function renderHistory(){
+  let u=loadLS(LS.SESSION);let orders=loadLS(LS.ORDERS)||{};let h=orders[u]||[];
+  let d=document.getElementById("historyList");if(!d)return;
+  d.innerHTML=h.map(o=>`<div>${o.date}: ${o.items.map(i=>i.name).join(", ")}</div>`).join("")||"No orders yet";
+}
+function renderChart(){
+  let u=loadLS(LS.SESSION);let orders=loadLS(LS.ORDERS)||{};let h=orders[u]||[];
+  let spend={};h.forEach(o=>o.items.forEach(i=>{spend[i.name]=(spend[i.name]||0)+i.price;}));
+  let ctx=document.getElementById("spendChart");if(!ctx)return;
+  new Chart(ctx,{type:"bar",data:{labels:Object.keys(spend),
+    datasets:[{label:"Total Spend ₹",data:Object.values(spend)}]}});
+}
+
+/* ===== Clear Order History ===== */
+function clearHistory(){
+  let u=loadLS(LS.SESSION);
+  if(!u)return;
+  let orders=loadLS(LS.ORDERS)||{};
+  if(orders[u]){
+    if(confirm("Are you sure you want to clear your order history?")){
+      orders[u]=[];
+      saveLS(LS.ORDERS,orders);
+      renderHistory();renderChart();
+      alert("Order history cleared 🗑️");
+    }
+  }
+}
+
+/* ================= Chatbot ================= */
+const chatbotToggle=document.getElementById("chatbotToggle");
+const chatbotBox=document.getElementById("chatbotBox");
+const chatbotMessages=document.getElementById("chatbotMessages");
+const chatbotInput=document.getElementById("chatbotInput");
+const chatbotSend=document.getElementById("chatbotSend");
+
+chatbotToggle.onclick=()=>{chatbotBox.style.display=chatbotBox.style.display==="flex"?"none":"flex";chatbotBox.style.flexDirection="column";}
+chatbotSend.onclick=sendChat;
+chatbotInput.addEventListener("keypress",e=>{if(e.key==="Enter")sendChat();});
+
+function sendChat(){
+  let msg=chatbotInput.value.trim();if(!msg)return;
+  appendMsg("You: "+msg,"user");chatbotInput.value="";
+  let reply=getBotReply(msg);
+  setTimeout(()=>appendMsg("Bot: "+reply,"bot"),500);
+}
+function appendMsg(text,cls){
+  let div=document.createElement("div");
+  div.className="msg "+cls;div.innerText=text;
+  chatbotMessages.appendChild(div);
+  chatbotMessages.scrollTop=chatbotMessages.scrollHeight;
+}
+function getBotReply(msg){
+  msg=msg.toLowerCase();
+  if(msg.includes("hi")||msg.includes("hello")||msg.includes("hey"))
+    return "Hello! 👋 Welcome to Smart AI Food Ordering.";
+  if(msg.includes("help"))
+    return "You can ask me about menu items, prices, recipes, or how to order.";
+  if(msg.includes("menu"))
+    return MENU.map(d=>`${d.name} ₹${d.price}`).join(", ");
+  if(msg.includes("order"))
+    return "Click 'Add' next to dish and then ✅ Place Order.";
+  for(let d of MENU){
+    if(msg.includes(d.name.toLowerCase().split(" ")[0])){
+      return `${d.name} costs ₹${d.price}. Recipe: ${d.recipe}`;
+    }
+  }
+  return "Sorry, I didn't understand. Try 'menu', 'help', or a dish name.";
+}
+
+/* ================= Dark Mode ================= */
+const darkBtn=document.getElementById("darkToggle");
+darkBtn.onclick=()=>{
+  document.body.classList.toggle("dark");
+  darkBtn.innerText=document.body.classList.contains("dark")?"☀️ Light":"🌙 Dark";
+};
+
+/* ================= Start ================= */
+window.onload=()=>{renderApp();}
+</script>
+</body>
+</html>
